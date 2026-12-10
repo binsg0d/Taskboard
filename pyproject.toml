@@ -1,0 +1,13 @@
+[project]
+name = "taskboard"
+version = "0.1.0"
+description = "System zarzadzania projektami i zadaniami"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "alembic>=1.20.1",
+    "fastapi[standard]>=0.141.1",
+    "psycopg[binary]>=3.3.9",
+    "pydantic-settings>=2.15.0",
+    "sqlalchemy>=2.1.9",
+]
