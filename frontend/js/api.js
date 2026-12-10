@@ -61,6 +61,10 @@ export async function logout() {
   await request("/auth/logout", { method: "POST" });
 }
 
+export async function logoutAll() {
+  await request("/auth/logout-all", { method: "POST" });
+}
+
 export async function fetchProjects() {
   const response = await request("/projects");
   return response.json();

@@ -83,6 +83,7 @@ Wszystkie endpointy `/projects`, `/tasks` oraz `/users` wymagaja aktywnej sesji
 | POST | `/auth/login` | 200 | 401, 422 |
 | GET | `/auth/me` | 200 | 401 |
 | POST | `/auth/logout` | 204 | |
+| POST | `/auth/logout-all` | 204 | 401 |
 | GET | `/projects` | 200 | 401 |
 | POST | `/projects` | 201 | 401, 409, 422 |
 | GET | `/projects/{project_id}` | 200 | 401, 404 |

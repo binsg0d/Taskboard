@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -177,6 +177,10 @@ class AuthService:
         if user_session is not None:
             self.session.delete(user_session)
             self.session.commit()
+
+    def logout_all(self, user_id: int) -> None:
+        self.session.execute(delete(UserSession).where(UserSession.user_id == user_id))
+        self.session.commit()
 
     def _find_by_email(self, email: str) -> User | None:
         return self.session.scalar(select(User).where(User.email == email))

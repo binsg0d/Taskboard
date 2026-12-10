@@ -52,6 +52,15 @@ export default {
       }
     }
 
+    async function logoutAll() {
+      try {
+        await api.logoutAll();
+        window.location.reload();
+      } catch (e) {
+        handleError(e);
+      }
+    }
+
     async function loadProjects() {
       try {
         projects.value = await api.fetchProjects();
@@ -123,6 +132,7 @@ export default {
       priority,
       onLoggedIn,
       logout,
+      logoutAll,
       addTask,
       changeStatus,
       removeTask,
@@ -134,6 +144,7 @@ export default {
       <div v-if="user" class="user-bar">
         <span>{{ user.name }}</span>
         <button type="button" @click="logout">Wyloguj</button>
+        <button type="button" @click="logoutAll">Wyloguj wszędzie</button>
       </div>
     </header>
 

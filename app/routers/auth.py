@@ -43,3 +43,14 @@ def logout(request: Request, response: Response, service: AuthServiceDep):
         secure=settings.session_cookie_secure,
         samesite="lax",
     )
+
+
+@router.post("/logout-all", status_code=204)
+def logout_all(response: Response, user: CurrentUserDep, service: AuthServiceDep):
+    service.logout_all(user.id)
+    response.delete_cookie(
+        SESSION_COOKIE,
+        httponly=True,
+        secure=settings.session_cookie_secure,
+        samesite="lax",
+    )
