@@ -108,7 +108,7 @@ Pomocnicze: `GET /health`, dokumentacja `GET /docs`. Pozostale sciezki `GET` obs
 
 - Zadanie nalezy do projektu. Relacje wyraza filtr `GET /tasks?project_id=1`, a nie zagniezdzenie `/projects/1/tasks`.
 - Zadanie zmieniamy przez PATCH. PUT zostal usuniety.
-- Konta zaklada sie przez `POST /auth/register` (haslo 15-128 znakow hashowane Argon2id z losowa sola). Uzytkownicy startowi z `app.seed` nie maja hasla i nie moga sie zalogowac.
+- Konta zaklada sie przez `POST /auth/register` (haslo 15-128 znakow hashowane Argon2id z losowa sola). Przy logowaniu przestarzale hashe (np. sprzed podniesienia `time_cost=4`) sa automatycznie przeliczane. Uzytkownicy startowi z `app.seed` nie maja hasla i nie moga sie zalogowac.
 - Sesje sa przechowywane w tabeli `sessions` (256-bitowy losowy token jako klucz glowny, czas wygasniecia `expires_at` ustawiany wg `TASKBOARD_SESSION_TTL_MINUTES`). Przegladarka otrzymuje token w cookie `taskboard_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, `Max-Age`).
 - Endpointy danych wymagaja zalogowania poprzez zaleznosc `get_current_user` na poziomie routerow.
 - Tytul zadania jest unikalny w obrebie projektu. Pilnuje tego serwis (409) i ograniczenie `UNIQUE` w bazie.
@@ -125,7 +125,7 @@ Pomocnicze: `GET /health`, dokumentacja `GET /docs`. Pozostale sciezki `GET` obs
 | `app/routers/` | HTTP: sciezki, statusy, naglowki, cookie sesji (`auth.py`) | `dependencies`, `schemas`, `security`, `config` |
 | `app/schemas.py` | kontrakt danych wejscia i wyjscia (`UserRegister`, `LoginRequest`) | Pydantic |
 | `app/services.py` | reguly domeny, zapytania, granice transakcji, `AuthService` | `models`, `schemas`, `errors`, `security` |
-| `app/security.py` | hashowanie i weryfikacja hasel Argon2id, generowanie tokenow sesji | `argon2-cffi`, `secrets` |
+| `app/security.py` | hashowanie, weryfikacja i rehash Argon2id (`time_cost=4`), tokeny sesji | `argon2-cffi`, `secrets` |
 | `app/models.py` | tabele bazy jako klasy SQLAlchemy (`User.password_hash`, `UserSession`) | SQLAlchemy |
 | `app/db.py` | engine, sesja na czas zadania | `config` |
 | `app/dependencies.py` | dostarczanie sesji, serwisow oraz `get_current_user` przez `Depends()` | `db`, `services`, `security`, `errors` |
@@ -145,16 +145,17 @@ sciezka do pliku, jak kazdy inny modul ES.
 | Plik | Odpowiedzialnosc |
 |---|---|
 | `frontend/js/main.js` | utworzenie aplikacji Vue |
-| `frontend/js/api.js` | komunikacja z API (`fetchCurrentUser`, `register`, `login`, `logout`), opis bledow |
+| `frontend/js/api.js` | komunikacja z API (`fetchCurrentUser`, `register`, `login`, `logout`, `logoutAll`), opis bledow |
 | `frontend/js/LoginForm.js` | formularz logowania i rejestracji |
-| `frontend/js/App.js` | stan aplikacji i sesji uzytkownika, wylogowanie, obsluga 401 |
+| `frontend/js/App.js` | stan aplikacji i sesji uzytkownika, wylogowanie (jedno i wszystkie urzadzenia), obsluga 401 |
 | `frontend/js/TaskItem.js` | jedno zadanie, zdarzenia `status-change` i `remove` |
 
 `TaskItem` dostaje zadanie przez props i zglasza zdarzenia. Nie wysyla zapytan do API.
 
 ## Stan projektu
 
-Po laboratorium 8: rejestracja z hashowaniem Argon2id, logowanie i sesja po stronie serwera
-przekazywana w cookie `HttpOnly` / `Secure` / `SameSite=Lax`, wylogowanie z uniewaznieniem sesji,
-ochrona endpointow `/projects`, `/tasks`, `/users` (401) oraz formularz logowania/rejestracji
-i przycisk wylogowania w interfejsie Vue.
+Po laboratorium 8 (z zadaniami dodatkowymi): rejestracja z hashowaniem Argon2id (z automatycznym
+ponownym hashowaniem przy logowaniu po podniesieniu `time_cost=4`), logowanie i sesja po stronie
+serwera z wygasaniem (TTL) przekazywana w cookie `HttpOnly` / `Secure` / `SameSite=Lax`,
+wylogowanie z biezacej lub wszystkich sesji (`/auth/logout`, `/auth/logout-all`), ochrona
+endpointow `/projects`, `/tasks`, `/users` (401) oraz interfejs Vue z logowaniem i wylogowaniem.

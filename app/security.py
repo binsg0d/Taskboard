@@ -5,7 +5,7 @@ from argon2.exceptions import VerificationError
 
 SESSION_COOKIE = "taskboard_session"
 
-password_hasher = PasswordHasher()
+password_hasher = PasswordHasher(time_cost=4)
 
 
 def hash_password(password: str) -> str:
@@ -17,6 +17,10 @@ def verify_password(password_hash: str, password: str) -> bool:
         return password_hasher.verify(password_hash, password)
     except VerificationError:
         return False
+
+
+def needs_rehash(password_hash: str) -> bool:
+    return password_hasher.check_needs_rehash(password_hash)
 
 
 def new_session_token() -> str:

@@ -16,7 +16,7 @@ from app.schemas import (
     TaskUpdate,
     UserRegister,
 )
-from app.security import hash_password, new_session_token, verify_password
+from app.security import hash_password, needs_rehash, new_session_token, verify_password
 
 
 class ProjectService:
@@ -160,6 +160,8 @@ class AuthService:
         user = self._find_by_email(data.email)
         if user is None or user.password_hash is None or not verify_password(user.password_hash, data.password):
             raise UnauthorizedError("Nieprawidłowy e-mail lub hasło")
+        if needs_rehash(user.password_hash):
+            user.password_hash = hash_password(data.password)
         expires_at = datetime.now(UTC) + timedelta(minutes=settings.session_ttl_minutes)
         user_session = UserSession(token=new_session_token(), user=user, expires_at=expires_at)
         self.session.add(user_session)
