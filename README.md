@@ -46,6 +46,7 @@ Konfiguracja: zmienne srodowiskowe z prefiksem `TASKBOARD_` albo plik `.env`
 | `TASKBOARD_APP_TITLE` | `TaskBoard` |
 | `TASKBOARD_DATABASE_URL` | `postgresql+psycopg://taskboard:taskboard@127.0.0.1:5432/taskboard` |
 | `TASKBOARD_DATABASE_ECHO` | `false`, `true` wypisuje wysylane zapytania SQL |
+| `TASKBOARD_SESSION_COOKIE_SECURE` | `true`, ustawia atrybut `Secure` cookie sesji |
 
 Kontrola kontraktu, przy uruchomionym API:
 
@@ -72,20 +73,27 @@ docker exec -it taskboard-db psql -U taskboard
 
 ## Zasoby
 
+Wszystkie endpointy `/projects`, `/tasks` oraz `/users` wymagaja aktywnej sesji
+(cookie `taskboard_session`); bez zalogowania zwracaja `401 Unauthorized`.
+
 | Metoda | Sciezka | Sukces | Bledy |
 |---|---|---|---|
-| GET | `/projects` | 200 | |
-| POST | `/projects` | 201 | 409, 422 |
-| GET | `/projects/{project_id}` | 200 | 404 |
-| PATCH | `/projects/{project_id}` | 200 | 404, 409, 422 |
-| DELETE | `/projects/{project_id}` | 204 | 404, 409 |
-| GET | `/users` | 200 | |
-| GET | `/users/{user_id}` | 200 | 404 |
-| GET | `/tasks` | 200 | 422 |
-| POST | `/tasks` | 201 | 400, 409, 422 |
-| GET | `/tasks/{task_id}` | 200 | 404 |
-| PATCH | `/tasks/{task_id}` | 200 | 400, 404, 409, 422 |
-| DELETE | `/tasks/{task_id}` | 204 | 404 |
+| POST | `/auth/register` | 201 | 409, 422 |
+| POST | `/auth/login` | 200 | 401, 422 |
+| GET | `/auth/me` | 200 | 401 |
+| POST | `/auth/logout` | 204 | |
+| GET | `/projects` | 200 | 401 |
+| POST | `/projects` | 201 | 401, 409, 422 |
+| GET | `/projects/{project_id}` | 200 | 401, 404 |
+| PATCH | `/projects/{project_id}` | 200 | 401, 404, 409, 422 |
+| DELETE | `/projects/{project_id}` | 204 | 401, 404, 409 |
+| GET | `/users` | 200 | 401 |
+| GET | `/users/{user_id}` | 200 | 401, 404 |
+| GET | `/tasks` | 200 | 401, 422 |
+| POST | `/tasks` | 201 | 400, 401, 409, 422 |
+| GET | `/tasks/{task_id}` | 200 | 401, 404 |
+| PATCH | `/tasks/{task_id}` | 200 | 400, 401, 404, 409, 422 |
+| DELETE | `/tasks/{task_id}` | 204 | 401, 404 |
 
 Parametry `GET /tasks`: `status`, `project_id`, `assignee_id`, `limit` (1-100, domyslnie 20),
 `offset` (od 0, domyslnie 0). Zadania sa zwracane w kolejnosci `id`. Pole `total` i naglowek
@@ -98,7 +106,9 @@ Pomocnicze: `GET /health`, dokumentacja `GET /docs`. Pozostale sciezki `GET` obs
 
 - Zadanie nalezy do projektu. Relacje wyraza filtr `GET /tasks?project_id=1`, a nie zagniezdzenie `/projects/1/tasks`.
 - Zadanie zmieniamy przez PATCH. PUT zostal usuniety.
-- Uzytkownicy sa tylko do odczytu. Tworzenie kont wymaga rejestracji (zajecia 8).
+- Konta zaklada sie przez `POST /auth/register` (haslo 15-128 znakow hashowane Argon2id z losowa sola). Uzytkownicy startowi z `app.seed` nie maja hasla i nie moga sie zalogowac.
+- Sesje sa przechowywane w tabeli `sessions` (256-bitowy losowy token jako klucz glowny). Przegladarka otrzymuje token w cookie `taskboard_session` (`HttpOnly`, `Secure`, `SameSite=Lax`).
+- Endpointy danych wymagaja zalogowania poprzez zaleznosc `get_current_user` na poziomie routerow.
 - Tytul zadania jest unikalny w obrebie projektu. Pilnuje tego serwis (409) i ograniczenie `UNIQUE` w bazie.
 - Projektu z zadaniami nie mozna usunac (409). Klucz obcy w bazie rowniez na to nie pozwala.
 - Odwolanie w ciele zadania do nieistniejacego projektu lub uzytkownika to 422, a nie 404.
@@ -109,14 +119,15 @@ Pomocnicze: `GET /health`, dokumentacja `GET /docs`. Pozostale sciezki `GET` obs
 
 | Modul | Odpowiedzialnosc | Zalezy od |
 |---|---|---|
-| `app/main.py` | utworzenie aplikacji, rejestracja routerow i handlerow, pliki frontendu | wszystkich |
-| `app/routers/` | HTTP: sciezki, statusy, naglowki | `dependencies`, `schemas` |
-| `app/schemas.py` | kontrakt danych wejscia i wyjscia | Pydantic |
-| `app/services.py` | reguly domeny, zapytania, granice transakcji | `models`, `schemas`, `errors` |
-| `app/models.py` | tabele bazy jako klasy SQLAlchemy | SQLAlchemy |
+| `app/main.py` | utworzenie aplikacji, rejestracja routerow i handlerow, ochrona routerow, pliki frontendu | wszystkich |
+| `app/routers/` | HTTP: sciezki, statusy, naglowki, cookie sesji (`auth.py`) | `dependencies`, `schemas`, `security`, `config` |
+| `app/schemas.py` | kontrakt danych wejscia i wyjscia (`UserRegister`, `LoginRequest`) | Pydantic |
+| `app/services.py` | reguly domeny, zapytania, granice transakcji, `AuthService` | `models`, `schemas`, `errors`, `security` |
+| `app/security.py` | hashowanie i weryfikacja hasel Argon2id, generowanie tokenow sesji | `argon2-cffi`, `secrets` |
+| `app/models.py` | tabele bazy jako klasy SQLAlchemy (`User.password_hash`, `UserSession`) | SQLAlchemy |
 | `app/db.py` | engine, sesja na czas zadania | `config` |
-| `app/dependencies.py` | dostarczanie sesji i serwisow endpointom przez `Depends()` | `db`, `services` |
-| `app/errors.py` | wyjatki domenowe, Problem Details | `schemas` |
+| `app/dependencies.py` | dostarczanie sesji, serwisow oraz `get_current_user` przez `Depends()` | `db`, `services`, `security`, `errors` |
+| `app/errors.py` | wyjatki domenowe (`UnauthorizedError`), Problem Details | `schemas` |
 | `app/config.py` | konfiguracja ze zmiennych `TASKBOARD_*` | pydantic-settings |
 | `app/seed.py` | dane startowe, uruchamiane recznie | `db`, `models` |
 | `migrations/` | historia schematu bazy (Alembic) | `db`, `models` |
@@ -132,14 +143,16 @@ sciezka do pliku, jak kazdy inny modul ES.
 | Plik | Odpowiedzialnosc |
 |---|---|
 | `frontend/js/main.js` | utworzenie aplikacji Vue |
-| `frontend/js/api.js` | komunikacja z API, opis bledow |
-| `frontend/js/App.js` | stan aplikacji: projekty, wybrany projekt, zadania, formularz. Wszystkie zapytania do API |
+| `frontend/js/api.js` | komunikacja z API (`fetchCurrentUser`, `register`, `login`, `logout`), opis bledow |
+| `frontend/js/LoginForm.js` | formularz logowania i rejestracji |
+| `frontend/js/App.js` | stan aplikacji i sesji uzytkownika, wylogowanie, obsluga 401 |
 | `frontend/js/TaskItem.js` | jedno zadanie, zdarzenia `status-change` i `remove` |
 
 `TaskItem` dostaje zadanie przez props i zglasza zdarzenia. Nie wysyla zapytan do API.
 
 ## Stan projektu
 
-Po laboratorium 7: frontend w Vue 3 serwowany przez FastAPI. Wybor projektu, lista zadan,
-dodawanie zadania, zmiana statusu, usuwanie, stany loading, error i empty.
-Kontrakt API jest taki sam jak po laboratorium 6. `GET /` zwraca interfejs zamiast JSON.
+Po laboratorium 8: rejestracja z hashowaniem Argon2id, logowanie i sesja po stronie serwera
+przekazywana w cookie `HttpOnly` / `Secure` / `SameSite=Lax`, wylogowanie z uniewaznieniem sesji,
+ochrona endpointow `/projects`, `/tasks`, `/users` (401) oraz formularz logowania/rejestracji
+i przycisk wylogowania w interfejsie Vue.

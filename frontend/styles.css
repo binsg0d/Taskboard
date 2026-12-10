@@ -174,3 +174,34 @@ button:disabled {
   font-size: 0.9rem;
   color: var(--color-muted);
 }
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.user-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.user-bar button {
+  background: transparent;
+  border-color: #ffffff;
+}
+
+.layout-single {
+  grid-template-columns: minmax(16rem, 24rem);
+  justify-content: center;
+}
+
+.link-button {
+  margin-top: 0.5rem;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: var(--color-accent);
+  text-decoration: underline;
+}

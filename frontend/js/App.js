@@ -1,10 +1,13 @@
 import { ref, watch } from "../vendor/vue.esm-browser.js";
 import * as api from "./api.js";
+import LoginForm from "./LoginForm.js";
 import TaskItem from "./TaskItem.js";
 
 export default {
-  components: { TaskItem },
+  components: { LoginForm, TaskItem },
   setup() {
+    const user = ref(null);
+    const checkingSession = ref(true);
     const projects = ref([]);
     const projectId = ref(null);
     const tasks = ref([]);
@@ -14,12 +17,47 @@ export default {
     const title = ref("");
     const priority = ref("medium");
 
+    function handleError(e) {
+      if (e instanceof api.ApiError && e.status === 401) {
+        window.location.reload();
+        return;
+      }
+      error.value = api.describeError(e);
+    }
+
+    async function start() {
+      try {
+        user.value = await api.fetchCurrentUser();
+      } catch (e) {
+        error.value = api.describeError(e);
+      } finally {
+        checkingSession.value = false;
+      }
+      if (user.value) {
+        await loadProjects();
+      }
+    }
+
+    function onLoggedIn(loggedUser) {
+      user.value = loggedUser;
+      loadProjects();
+    }
+
+    async function logout() {
+      try {
+        await api.logout();
+        window.location.reload();
+      } catch (e) {
+        handleError(e);
+      }
+    }
+
     async function loadProjects() {
       try {
         projects.value = await api.fetchProjects();
         projectId.value = projects.value[0]?.id ?? null;
       } catch (e) {
-        error.value = api.describeError(e);
+        handleError(e);
       }
     }
 
@@ -31,7 +69,7 @@ export default {
         total.value = page.total;
         error.value = "";
       } catch (e) {
-        error.value = api.describeError(e);
+        handleError(e);
       } finally {
         loading.value = false;
       }
@@ -47,7 +85,7 @@ export default {
         title.value = "";
         await loadTasks();
       } catch (e) {
-        error.value = api.describeError(e);
+        handleError(e);
       }
     }
 
@@ -56,7 +94,7 @@ export default {
         await api.updateTask(task.id, { status });
         await loadTasks();
       } catch (e) {
-        error.value = api.describeError(e);
+        handleError(e);
       }
     }
 
@@ -65,14 +103,16 @@ export default {
         await api.deleteTask(task.id);
         await loadTasks();
       } catch (e) {
-        error.value = api.describeError(e);
+        handleError(e);
       }
     }
 
     watch(projectId, loadTasks);
-    loadProjects();
+    start();
 
     return {
+      user,
+      checkingSession,
       projects,
       projectId,
       tasks,
@@ -81,6 +121,8 @@ export default {
       error,
       title,
       priority,
+      onLoggedIn,
+      logout,
       addTask,
       changeStatus,
       removeTask,
@@ -89,9 +131,15 @@ export default {
   template: `
     <header class="app-header">
       <h1>TaskBoard</h1>
+      <div v-if="user" class="user-bar">
+        <span>{{ user.name }}</span>
+        <button type="button" @click="logout">Wyloguj</button>
+      </div>
     </header>
 
-    <main class="layout">
+    <p v-if="checkingSession" class="message">Sprawdzanie sesji...</p>
+    <LoginForm v-else-if="!user" @logged-in="onLoggedIn" />
+    <main v-else class="layout">
       <section class="panel">
         <h2>Nowe zadanie</h2>
         <form class="task-form" @submit.prevent="addTask">

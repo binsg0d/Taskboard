@@ -27,6 +27,40 @@ export function describeError(error) {
   return "Brak połączenia z API. Sprawdź, czy serwer działa.";
 }
 
+export async function fetchCurrentUser() {
+  try {
+    const response = await request("/auth/me");
+    return await response.json();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export async function register(account) {
+  const response = await request("/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(account),
+  });
+  return response.json();
+}
+
+export async function login(credentials) {
+  const response = await request("/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(credentials),
+  });
+  return response.json();
+}
+
+export async function logout() {
+  await request("/auth/logout", { method: "POST" });
+}
+
 export async function fetchProjects() {
   const response = await request("/projects");
   return response.json();
