@@ -47,6 +47,7 @@ Konfiguracja: zmienne srodowiskowe z prefiksem `TASKBOARD_` albo plik `.env`
 | `TASKBOARD_DATABASE_URL` | `postgresql+psycopg://taskboard:taskboard@127.0.0.1:5432/taskboard` |
 | `TASKBOARD_DATABASE_ECHO` | `false`, `true` wypisuje wysylane zapytania SQL |
 | `TASKBOARD_SESSION_COOKIE_SECURE` | `true`, ustawia atrybut `Secure` cookie sesji |
+| `TASKBOARD_SESSION_TTL_MINUTES` | `1440` (24h), czas waznosci sesji i cookie w minutach |
 
 Kontrola kontraktu, przy uruchomionym API:
 
@@ -107,7 +108,7 @@ Pomocnicze: `GET /health`, dokumentacja `GET /docs`. Pozostale sciezki `GET` obs
 - Zadanie nalezy do projektu. Relacje wyraza filtr `GET /tasks?project_id=1`, a nie zagniezdzenie `/projects/1/tasks`.
 - Zadanie zmieniamy przez PATCH. PUT zostal usuniety.
 - Konta zaklada sie przez `POST /auth/register` (haslo 15-128 znakow hashowane Argon2id z losowa sola). Uzytkownicy startowi z `app.seed` nie maja hasla i nie moga sie zalogowac.
-- Sesje sa przechowywane w tabeli `sessions` (256-bitowy losowy token jako klucz glowny). Przegladarka otrzymuje token w cookie `taskboard_session` (`HttpOnly`, `Secure`, `SameSite=Lax`).
+- Sesje sa przechowywane w tabeli `sessions` (256-bitowy losowy token jako klucz glowny, czas wygasniecia `expires_at` ustawiany wg `TASKBOARD_SESSION_TTL_MINUTES`). Przegladarka otrzymuje token w cookie `taskboard_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, `Max-Age`).
 - Endpointy danych wymagaja zalogowania poprzez zaleznosc `get_current_user` na poziomie routerow.
 - Tytul zadania jest unikalny w obrebie projektu. Pilnuje tego serwis (409) i ograniczenie `UNIQUE` w bazie.
 - Projektu z zadaniami nie mozna usunac (409). Klucz obcy w bazie rowniez na to nie pozwala.

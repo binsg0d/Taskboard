@@ -19,6 +19,7 @@ def login(payload: LoginRequest, response: Response, service: AuthServiceDep):
     response.set_cookie(
         SESSION_COOKIE,
         user_session.token,
+        max_age=settings.session_ttl_minutes * 60,
         httponly=True,
         secure=settings.session_cookie_secure,
         samesite="lax",

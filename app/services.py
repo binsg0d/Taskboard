@@ -1,6 +1,9 @@
+from datetime import UTC, datetime, timedelta
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.errors import ConflictError, InvalidReferenceError, NotFoundError, UnauthorizedError
 from app.models import Project, Task, User, UserSession
 from app.schemas import (
@@ -157,14 +160,17 @@ class AuthService:
         user = self._find_by_email(data.email)
         if user is None or user.password_hash is None or not verify_password(user.password_hash, data.password):
             raise UnauthorizedError("Nieprawidłowy e-mail lub hasło")
-        user_session = UserSession(token=new_session_token(), user=user)
+        expires_at = datetime.now(UTC) + timedelta(minutes=settings.session_ttl_minutes)
+        user_session = UserSession(token=new_session_token(), user=user, expires_at=expires_at)
         self.session.add(user_session)
         self.session.commit()
         return user_session
 
     def user_for_token(self, token: str) -> User | None:
         user_session = self.session.get(UserSession, token)
-        return user_session.user if user_session is not None else None
+        if user_session is None or user_session.expires_at <= datetime.now(UTC):
+            return None
+        return user_session.user
 
     def logout(self, token: str) -> None:
         user_session = self.session.get(UserSession, token)
