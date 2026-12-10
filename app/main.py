@@ -5,7 +5,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.errors import register_error_handlers
-from app.routers import projects, tasks, users
+from app.routers import auth, projects, tasks, users
 from app.schemas import Problem
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
@@ -22,6 +22,7 @@ app = FastAPI(
 
 register_error_handlers(app)
 
+app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(projects.router)
 app.include_router(tasks.router)

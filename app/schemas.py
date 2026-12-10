@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 def not_blank(value: str) -> str:
@@ -15,6 +15,7 @@ Name = Annotated[str, Field(min_length=1, max_length=100), AfterValidator(not_bl
 Description = Annotated[str, Field(max_length=500)]
 Status = Literal["open", "in_progress", "done"]
 Priority = Literal["low", "medium", "high"]
+Password = Annotated[str, Field(min_length=15, max_length=128)]
 
 
 class UserOut(BaseModel):
@@ -22,6 +23,21 @@ class UserOut(BaseModel):
 
     id: int
     name: str
+
+
+class UserRegister(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Name
+    email: EmailStr
+    password: Password
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str
+    password: str
 
 
 class ProjectCreate(BaseModel):
