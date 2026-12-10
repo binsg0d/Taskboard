@@ -1,10 +1,19 @@
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.errors import ConflictError, InvalidReferenceError, NotFoundError
-from app.models import Project, Task, User
-from app.schemas import ProjectCreate, ProjectOut, ProjectUpdate, Status, TaskCreate, TaskUpdate, UserRegister
-from app.security import hash_password
+from app.errors import ConflictError, InvalidReferenceError, NotFoundError, UnauthorizedError
+from app.models import Project, Task, User, UserSession
+from app.schemas import (
+    LoginRequest,
+    ProjectCreate,
+    ProjectOut,
+    ProjectUpdate,
+    Status,
+    TaskCreate,
+    TaskUpdate,
+    UserRegister,
+)
+from app.security import hash_password, new_session_token, verify_password
 
 
 class ProjectService:
@@ -143,6 +152,25 @@ class AuthService:
         self.session.add(user)
         self.session.commit()
         return user
+
+    def login(self, data: LoginRequest) -> UserSession:
+        user = self._find_by_email(data.email)
+        if user is None or user.password_hash is None or not verify_password(user.password_hash, data.password):
+            raise UnauthorizedError("Nieprawidłowy e-mail lub hasło")
+        user_session = UserSession(token=new_session_token(), user=user)
+        self.session.add(user_session)
+        self.session.commit()
+        return user_session
+
+    def user_for_token(self, token: str) -> User | None:
+        user_session = self.session.get(UserSession, token)
+        return user_session.user if user_session is not None else None
+
+    def logout(self, token: str) -> None:
+        user_session = self.session.get(UserSession, token)
+        if user_session is not None:
+            self.session.delete(user_session)
+            self.session.commit()
 
     def _find_by_email(self, email: str) -> User | None:
         return self.session.scalar(select(User).where(User.email == email))

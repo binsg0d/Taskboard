@@ -5,13 +5,17 @@ BASE="${1:-http://127.0.0.1:8000}"
 RUN="$$"
 PASSED=0
 FAILED=0
+JAR="$(mktemp)"
+trap 'rm -f "$JAR"' EXIT
+EMAIL="check-$RUN@example.com"
+PASSWORD="haslo kontrolne check-api"
 
 check() {
   local expected="$1"
   local method="$2"
   local path="$3"
   local body="${4:-}"
-  local args=(-s -o /dev/null -w "%{http_code}" -X "$method" "$BASE$path")
+  local args=(-s -o /dev/null -w "%{http_code}" -b "$JAR" -c "$JAR" -X "$method" "$BASE$path")
   if [ -n "$body" ]; then
     args+=(-H "Content-Type: application/json" -d "$body")
   fi
@@ -27,9 +31,19 @@ check() {
 }
 
 created_id() {
-  curl -s -D - -o /dev/null -X POST "$BASE$1" -H "Content-Type: application/json" -d "$2" \
+  curl -s -D - -o /dev/null -b "$JAR" -X POST "$BASE$1" -H "Content-Type: application/json" -d "$2" \
     | tr -d '\r' | awk -F/ 'tolower($0) ~ /^location:/ {print $NF}'
 }
+
+check 401 GET /tasks
+check 401 GET /auth/me
+check 201 POST /auth/register "{\"name\": \"Kontrola $RUN\", \"email\": \"$EMAIL\", \"password\": \"$PASSWORD\"}"
+check 409 POST /auth/register "{\"name\": \"Kontrola $RUN\", \"email\": \"$EMAIL\", \"password\": \"$PASSWORD\"}"
+check 422 POST /auth/register "{\"name\": \"Kontrola $RUN\", \"email\": \"krotkie-$EMAIL\", \"password\": \"krotkie\"}"
+check 422 POST /auth/register "{\"name\": \"Kontrola $RUN\", \"email\": \"to-nie-email\", \"password\": \"$PASSWORD\"}"
+check 401 POST /auth/login "{\"email\": \"$EMAIL\", \"password\": \"inne haslo niz przy rejestracji\"}"
+check 200 POST /auth/login "{\"email\": \"$EMAIL\", \"password\": \"$PASSWORD\"}"
+check 200 GET /auth/me
 
 PROJECT=$(created_id /projects "{\"name\": \"Kontrola $RUN\"}")
 TASK=$(created_id /tasks "{\"project_id\": $PROJECT, \"title\": \"Zadanie kontrolne\"}")
@@ -78,6 +92,10 @@ check 422 PATCH "/tasks/$TASK" '{"title": null}'
 check 404 PATCH /tasks/999 '{"status": "done"}'
 check 204 DELETE "/tasks/$TASK"
 check 404 DELETE "/tasks/$TASK"
+
+check 204 POST /auth/logout
+check 401 GET /auth/me
+check 401 GET /projects
 
 echo
 echo "Zgodnych: $PASSED, niezgodnych: $FAILED"
