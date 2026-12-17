@@ -70,6 +70,15 @@ export async function fetchProjects() {
   return response.json();
 }
 
+export async function createProject(project) {
+  const response = await request("/projects", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(project),
+  });
+  return response.json();
+}
+
 export async function fetchTasks(projectId) {
   const response = await request(`/tasks?project_id=${projectId}`);
   return response.json();

@@ -205,3 +205,9 @@ button:disabled {
   color: var(--color-accent);
   text-decoration: underline;
 }
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}

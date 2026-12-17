@@ -3,12 +3,14 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.access import OWNER, member_project_ids, require_member, require_owner
+from app.access import MEMBER, OWNER, member_project_ids, require_member, require_owner
 from app.config import settings
 from app.errors import ConflictError, InvalidReferenceError, NotFoundError, UnauthorizedError
 from app.models import Project, ProjectMember, Task, User, UserSession
 from app.schemas import (
     LoginRequest,
+    MemberAdd,
+    MemberOut,
     ProjectCreate,
     ProjectOut,
     ProjectUpdate,
@@ -64,6 +66,33 @@ class ProjectService:
         self.session.delete(project)
         self.session.commit()
 
+    def list_members(self, project_id: int) -> list[MemberOut]:
+        self._get_as_member(project_id)
+        query = select(ProjectMember).where(ProjectMember.project_id == project_id).order_by(ProjectMember.user_id)
+        return [self._member_out(membership) for membership in self.session.scalars(query)]
+
+    def add_member(self, project_id: int, data: MemberAdd) -> MemberOut:
+        self._get_as_owner(project_id)
+        user = self.session.get(User, data.user_id)
+        if user is None:
+            raise InvalidReferenceError("user_id", f"Użytkownik {data.user_id} nie istnieje")
+        if self.session.get(ProjectMember, (project_id, user.id)) is not None:
+            raise ConflictError("Użytkownik jest już członkiem projektu")
+        membership = ProjectMember(project_id=project_id, user=user, role=MEMBER)
+        self.session.add(membership)
+        self.session.commit()
+        return self._member_out(membership)
+
+    def remove_member(self, project_id: int, user_id: int) -> None:
+        self._get_as_owner(project_id)
+        membership = self.session.get(ProjectMember, (project_id, user_id))
+        if membership is None:
+            raise NotFoundError(f"Użytkownik {user_id} nie jest członkiem projektu")
+        if membership.role == OWNER:
+            raise ConflictError("Nie można usunąć właściciela projektu")
+        self.session.delete(membership)
+        self.session.commit()
+
     def _get_or_raise(self, project_id: int) -> Project:
         project = self.session.get(Project, project_id)
         if project is None:
@@ -90,6 +119,9 @@ class ProjectService:
 
     def _to_out(self, project: Project, task_count: int) -> ProjectOut:
         return ProjectOut(id=project.id, name=project.name, description=project.description, task_count=task_count)
+
+    def _member_out(self, membership: ProjectMember) -> MemberOut:
+        return MemberOut(user_id=membership.user_id, name=membership.user.name, role=membership.role)
 
 
 class TaskService:

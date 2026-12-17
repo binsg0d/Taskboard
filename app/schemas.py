@@ -16,6 +16,7 @@ Description = Annotated[str, Field(max_length=500)]
 Status = Literal["open", "in_progress", "done"]
 Priority = Literal["low", "medium", "high"]
 Password = Annotated[str, Field(min_length=15, max_length=128)]
+Role = Literal["owner", "member"]
 
 
 class UserOut(BaseModel):
@@ -66,6 +67,18 @@ class ProjectOut(BaseModel):
     name: str
     description: str | None
     task_count: int
+
+
+class MemberAdd(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: int
+
+
+class MemberOut(BaseModel):
+    user_id: int
+    name: str
+    role: Role
 
 
 class TaskCreate(BaseModel):

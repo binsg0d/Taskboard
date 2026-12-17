@@ -76,6 +76,8 @@ docker exec -it taskboard-db psql -U taskboard
 
 Wszystkie endpointy `/projects`, `/tasks` oraz `/users` wymagaja aktywnej sesji
 (cookie `taskboard_session`); bez zalogowania zwracaja `401 Unauthorized`.
+Dostep do projektow i zadan jest ograniczony do czlonkow projektu (`403 Forbidden`
+w przypadku braku uprawnien).
 
 | Metoda | Sciezka | Sukces | Bledy |
 |---|---|---|---|
@@ -86,16 +88,19 @@ Wszystkie endpointy `/projects`, `/tasks` oraz `/users` wymagaja aktywnej sesji
 | POST | `/auth/logout-all` | 204 | 401 |
 | GET | `/projects` | 200 | 401 |
 | POST | `/projects` | 201 | 401, 409, 422 |
-| GET | `/projects/{project_id}` | 200 | 401, 404 |
-| PATCH | `/projects/{project_id}` | 200 | 401, 404, 409, 422 |
-| DELETE | `/projects/{project_id}` | 204 | 401, 404, 409 |
+| GET | `/projects/{project_id}` | 200 | 401, 403, 404 |
+| PATCH | `/projects/{project_id}` | 200 | 401, 403, 404, 409, 422 |
+| DELETE | `/projects/{project_id}` | 204 | 401, 403, 404, 409 |
+| GET | `/projects/{project_id}/members` | 200 | 401, 403, 404 |
+| POST | `/projects/{project_id}/members` | 201 | 401, 403, 404, 409, 422 |
+| DELETE | `/projects/{project_id}/members/{user_id}` | 204 | 401, 403, 404, 409 |
 | GET | `/users` | 200 | 401 |
 | GET | `/users/{user_id}` | 200 | 401, 404 |
 | GET | `/tasks` | 200 | 401, 422 |
-| POST | `/tasks` | 201 | 400, 401, 409, 422 |
-| GET | `/tasks/{task_id}` | 200 | 401, 404 |
-| PATCH | `/tasks/{task_id}` | 200 | 400, 401, 404, 409, 422 |
-| DELETE | `/tasks/{task_id}` | 204 | 401, 404 |
+| POST | `/tasks` | 201 | 400, 401, 403, 409, 422 |
+| GET | `/tasks/{task_id}` | 200 | 401, 403, 404 |
+| PATCH | `/tasks/{task_id}` | 200 | 400, 401, 403, 404, 409, 422 |
+| DELETE | `/tasks/{task_id}` | 204 | 401, 403, 404 |
 
 Parametry `GET /tasks`: `status`, `project_id`, `assignee_id`, `limit` (1-100, domyslnie 20),
 `offset` (od 0, domyslnie 0). Zadania sa zwracane w kolejnosci `id`. Pole `total` i naglowek
@@ -111,9 +116,11 @@ Pomocnicze: `GET /health`, dokumentacja `GET /docs`. Pozostale sciezki `GET` obs
 - Konta zaklada sie przez `POST /auth/register` (haslo 15-128 znakow hashowane Argon2id z losowa sola). Przy logowaniu przestarzale hashe (np. sprzed podniesienia `time_cost=4`) sa automatycznie przeliczane. Uzytkownicy startowi z `app.seed` nie maja hasla i nie moga sie zalogowac.
 - Sesje sa przechowywane w tabeli `sessions` (256-bitowy losowy token jako klucz glowny, czas wygasniecia `expires_at` ustawiany wg `TASKBOARD_SESSION_TTL_MINUTES`). Przegladarka otrzymuje token w cookie `taskboard_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, `Max-Age`).
 - Endpointy danych wymagaja zalogowania poprzez zaleznosc `get_current_user` na poziomie routerow.
+- Autoryzacja na poziomie projektow (`app/access.py`): tworca projektu otrzymuje role `owner` w tabeli `project_members`, pozostali dodawani uzytkownicy role `member`. `GET /projects` i `GET /tasks` zwracaja wylacznie zasoby projektow, do ktorych uzytkownik nalezy. Odczyt projektu, lista czlonkow i praca na zadaniach wymagaja czlonkostwa (`require_member`), natomiast zmiana/usuniecie projektu oraz dodawanie/usuwanie czlonkow wymagaja roli wlasciciela (`require_owner`, wlasciciela nie mozna usunac: `409`).
+- Dla nieistniejacego obiektu serwer zwraca `404` przed sprawdzeniem uprawnien (`403` tylko dla istniejacych obiektow bez dostepu).
 - Tytul zadania jest unikalny w obrebie projektu. Pilnuje tego serwis (409) i ograniczenie `UNIQUE` w bazie.
 - Projektu z zadaniami nie mozna usunac (409). Klucz obcy w bazie rowniez na to nie pozwala.
-- Odwolanie w ciele zadania do nieistniejacego projektu lub uzytkownika to 422, a nie 404.
+- Odwolanie w ciele zadania lub czlonka do nieistniejacego projektu lub uzytkownika to 422, a nie 404.
 - Wszystkie bledy maja format Problem Details (RFC 9457).
 - Transakcja konczy sie `session.commit()` w metodzie serwisu, przed zbudowaniem odpowiedzi.
 
@@ -123,15 +130,16 @@ Pomocnicze: `GET /health`, dokumentacja `GET /docs`. Pozostale sciezki `GET` obs
 |---|---|---|
 | `app/main.py` | utworzenie aplikacji, rejestracja routerow i handlerow, ochrona routerow, pliki frontendu | wszystkich |
 | `app/routers/` | HTTP: sciezki, statusy, naglowki, cookie sesji (`auth.py`) | `dependencies`, `schemas`, `security`, `config` |
-| `app/schemas.py` | kontrakt danych wejscia i wyjscia (`UserRegister`, `LoginRequest`) | Pydantic |
-| `app/services.py` | reguly domeny, zapytania, granice transakcji, `AuthService` | `models`, `schemas`, `errors`, `security` |
+| `app/schemas.py` | kontrakt danych wejscia i wyjscia (`UserRegister`, `LoginRequest`, `MemberAdd`, `MemberOut`) | Pydantic |
+| `app/services.py` | reguly domeny, zapytania, granice transakcji, `AuthService`, autoryzacja w `ProjectService` i `TaskService` | `access`, `models`, `schemas`, `errors`, `security` |
+| `app/access.py` | role w projekcie (`owner`, `member`), `require_member`, `require_owner`, `member_project_ids` | `models`, `errors` |
 | `app/security.py` | hashowanie, weryfikacja i rehash Argon2id (`time_cost=4`), tokeny sesji | `argon2-cffi`, `secrets` |
-| `app/models.py` | tabele bazy jako klasy SQLAlchemy (`User.password_hash`, `UserSession`) | SQLAlchemy |
+| `app/models.py` | tabele bazy jako klasy SQLAlchemy (`User.password_hash`, `UserSession`, `ProjectMember`) | SQLAlchemy |
 | `app/db.py` | engine, sesja na czas zadania | `config` |
-| `app/dependencies.py` | dostarczanie sesji, serwisow oraz `get_current_user` przez `Depends()` | `db`, `services`, `security`, `errors` |
-| `app/errors.py` | wyjatki domenowe (`UnauthorizedError`), Problem Details | `schemas` |
+| `app/dependencies.py` | dostarczanie sesji, `get_current_user` oraz serwisow z biezacym uzytkownikiem | `db`, `services`, `security`, `errors` |
+| `app/errors.py` | wyjatki domenowe (`UnauthorizedError`, `ForbiddenError`), Problem Details | `schemas` |
 | `app/config.py` | konfiguracja ze zmiennych `TASKBOARD_*` | pydantic-settings |
-| `app/seed.py` | dane startowe, uruchamiane recznie | `db`, `models` |
+| `app/seed.py` | dane startowe (w tym czlonkostwa projektow), uruchamiane recznie | `db`, `models` |
 | `migrations/` | historia schematu bazy (Alembic) | `db`, `models` |
 
 Nic nie importuje `app.main`. Serwisy nie importuja FastAPI.
@@ -145,17 +153,16 @@ sciezka do pliku, jak kazdy inny modul ES.
 | Plik | Odpowiedzialnosc |
 |---|---|
 | `frontend/js/main.js` | utworzenie aplikacji Vue |
-| `frontend/js/api.js` | komunikacja z API (`fetchCurrentUser`, `register`, `login`, `logout`, `logoutAll`), opis bledow |
+| `frontend/js/api.js` | komunikacja z API (`createProject`, `fetchCurrentUser`, `register`, `login`, `logout`, `logoutAll`), opis bledow |
 | `frontend/js/LoginForm.js` | formularz logowania i rejestracji |
-| `frontend/js/App.js` | stan aplikacji i sesji uzytkownika, wylogowanie (jedno i wszystkie urzadzenia), obsluga 401 |
-| `frontend/js/TaskItem.js` | jedno zadanie, zdarzenia `status-change` i `remove` |
+| `frontend/js/App.js` | stan aplikacji i sesji uzytkownika, tworzenie projektu, komunikat o braku projektow, wylogowanie, obsluga 401 |
+| `frontend/js/TaskItem.js` | jedno zadanie (bezpieczna interpolacja `{{ task.title }}`), zdarzenia `status-change` i `remove` |
 
 `TaskItem` dostaje zadanie przez props i zglasza zdarzenia. Nie wysyla zapytan do API.
 
 ## Stan projektu
 
-Po laboratorium 8 (z zadaniami dodatkowymi): rejestracja z hashowaniem Argon2id (z automatycznym
-ponownym hashowaniem przy logowaniu po podniesieniu `time_cost=4`), logowanie i sesja po stronie
-serwera z wygasaniem (TTL) przekazywana w cookie `HttpOnly` / `Secure` / `SameSite=Lax`,
-wylogowanie z biezacej lub wszystkich sesji (`/auth/logout`, `/auth/logout-all`), ochrona
-endpointow `/projects`, `/tasks`, `/users` (401) oraz interfejs Vue z logowaniem i wylogowaniem.
+Po laboratorium 9 (czesc glowna): czlonkostwo w projektach (`project_members` z rolami `owner`
+i `member`), autoryzacja dostepu do projektow, zadan i zarzadzania zespolem (403/404),
+formularz zakladania nowego projektu w interfejsie Vue oraz automatyczne testy autoryzacji
+w `check-api.sh` (74 kontrole).

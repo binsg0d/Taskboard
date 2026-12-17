@@ -6,8 +6,10 @@ RUN="$$"
 PASSED=0
 FAILED=0
 JAR="$(mktemp)"
-trap 'rm -f "$JAR"' EXIT
+OTHER="$(mktemp)"
+trap 'rm -f "$JAR" "$OTHER"' EXIT
 EMAIL="check-$RUN@example.com"
+OTHER_EMAIL="other-$RUN@example.com"
 PASSWORD="haslo kontrolne check-api"
 
 check() {
@@ -15,7 +17,8 @@ check() {
   local method="$2"
   local path="$3"
   local body="${4:-}"
-  local args=(-s -o /dev/null -w "%{http_code}" -b "$JAR" -c "$JAR" -X "$method" "$BASE$path")
+  local jar="${AS:-$JAR}"
+  local args=(-s -o /dev/null -w "%{http_code}" -b "$jar" -c "$jar" -X "$method" "$BASE$path")
   if [ -n "$body" ]; then
     args+=(-H "Content-Type: application/json" -d "$body")
   fi
@@ -44,11 +47,16 @@ check 422 POST /auth/register "{\"name\": \"Kontrola $RUN\", \"email\": \"to-nie
 check 401 POST /auth/login "{\"email\": \"$EMAIL\", \"password\": \"inne haslo niz przy rejestracji\"}"
 check 200 POST /auth/login "{\"email\": \"$EMAIL\", \"password\": \"$PASSWORD\"}"
 check 200 GET /auth/me
+ME=$(curl -s -b "$JAR" "$BASE/auth/me" | sed -E 's/.*"id":([0-9]+).*/\1/')
 
 PROJECT=$(created_id /projects "{\"name\": \"Kontrola $RUN\"}")
 TASK=$(created_id /tasks "{\"project_id\": $PROJECT, \"title\": \"Zadanie kontrolne\"}")
 
-echo "Projekt testowy: $PROJECT, zadanie testowe: $TASK"
+OTHER_ID=$(curl -s -X POST "$BASE/auth/register" -H "Content-Type: application/json" \
+  -d "{\"name\": \"Inne konto $RUN\", \"email\": \"$OTHER_EMAIL\", \"password\": \"$PASSWORD\"}" \
+  | sed -E 's/.*"id":([0-9]+).*/\1/')
+AS="$OTHER" check 200 POST /auth/login "{\"email\": \"$OTHER_EMAIL\", \"password\": \"$PASSWORD\"}"
+echo "Projekt testowy: $PROJECT, zadanie testowe: $TASK, drugie konto: $OTHER_ID"
 echo
 
 check 200 GET /
@@ -90,6 +98,32 @@ check 200 PATCH "/tasks/$TASK" '{"assignee_id": null}'
 check 409 PATCH "/tasks/$TASK" '{"title": "Drugie zadanie"}'
 check 422 PATCH "/tasks/$TASK" '{"title": null}'
 check 404 PATCH /tasks/999 '{"status": "done"}'
+
+AS="$OTHER" check 403 GET "/projects/$PROJECT"
+AS="$OTHER" check 403 PATCH "/projects/$PROJECT" '{"description": "Cudzy projekt"}'
+AS="$OTHER" check 403 DELETE "/projects/$PROJECT"
+AS="$OTHER" check 403 GET "/projects/$PROJECT/members"
+AS="$OTHER" check 403 POST "/projects/$PROJECT/members" "{\"user_id\": $OTHER_ID}"
+AS="$OTHER" check 403 GET "/tasks/$TASK"
+AS="$OTHER" check 403 PATCH "/tasks/$TASK" '{"status": "done"}'
+AS="$OTHER" check 403 DELETE "/tasks/$TASK"
+AS="$OTHER" check 403 POST /tasks "{\"project_id\": $PROJECT, \"title\": \"Cudze zadanie\"}"
+AS="$OTHER" check 404 GET /projects/999
+
+check 200 GET "/projects/$PROJECT/members"
+check 201 POST "/projects/$PROJECT/members" "{\"user_id\": $OTHER_ID}"
+check 409 POST "/projects/$PROJECT/members" "{\"user_id\": $OTHER_ID}"
+check 422 POST "/projects/$PROJECT/members" '{"user_id": 999999}'
+AS="$OTHER" check 200 GET "/projects/$PROJECT"
+AS="$OTHER" check 200 GET "/tasks/$TASK"
+AS="$OTHER" check 201 POST /tasks "{\"project_id\": $PROJECT, \"title\": \"Zadanie czlonka\"}"
+AS="$OTHER" check 403 PATCH "/projects/$PROJECT" '{"description": "Tylko wlasciciel"}'
+AS="$OTHER" check 403 DELETE "/projects/$PROJECT/members/$OTHER_ID"
+check 204 DELETE "/projects/$PROJECT/members/$OTHER_ID"
+check 404 DELETE "/projects/$PROJECT/members/$OTHER_ID"
+check 409 DELETE "/projects/$PROJECT/members/$ME"
+AS="$OTHER" check 403 GET "/projects/$PROJECT"
+
 check 204 DELETE "/tasks/$TASK"
 check 404 DELETE "/tasks/$TASK"
 
