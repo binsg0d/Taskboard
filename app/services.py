@@ -19,7 +19,7 @@ from app.schemas import (
     TaskUpdate,
     UserRegister,
 )
-from app.security import hash_password, needs_rehash, new_session_token, verify_password
+from app.security import hash_password, needs_rehash, new_csrf_token, new_session_token, verify_password
 
 
 class ProjectService:
@@ -212,16 +212,25 @@ class AuthService:
         if needs_rehash(user.password_hash):
             user.password_hash = hash_password(data.password)
         expires_at = datetime.now(UTC) + timedelta(minutes=settings.session_ttl_minutes)
-        user_session = UserSession(token=new_session_token(), user=user, expires_at=expires_at)
+        user_session = UserSession(
+            token=new_session_token(),
+            user=user,
+            csrf_token=new_csrf_token(),
+            expires_at=expires_at,
+        )
         self.session.add(user_session)
         self.session.commit()
         return user_session
 
-    def user_for_token(self, token: str) -> User | None:
+    def session_for_token(self, token: str) -> UserSession | None:
         user_session = self.session.get(UserSession, token)
         if user_session is None or user_session.expires_at <= datetime.now(UTC):
             return None
-        return user_session.user
+        return user_session
+
+    def user_for_token(self, token: str) -> User | None:
+        user_session = self.session_for_token(token)
+        return user_session.user if user_session is not None else None
 
     def logout(self, token: str) -> None:
         user_session = self.session.get(UserSession, token)

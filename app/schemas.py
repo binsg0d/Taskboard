@@ -26,6 +26,10 @@ class UserOut(BaseModel):
     name: str
 
 
+class AuthUserOut(UserOut):
+    csrf_token: str
+
+
 class UserRegister(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

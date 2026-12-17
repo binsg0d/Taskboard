@@ -4,8 +4,8 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
-from app.dependencies import get_current_user
-from app.errors import register_error_handlers
+from app.dependencies import get_current_user, require_csrf, verify_request_origin
+from app.errors import ForbiddenError, problem, register_error_handlers
 from app.routers import auth, projects, tasks, users
 from app.schemas import Problem
 
@@ -28,12 +28,17 @@ register_error_handlers(app)
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    response = await call_next(request)
+    try:
+        verify_request_origin(request)
+    except ForbiddenError as exc:
+        response = problem(403, str(exc))
+    else:
+        response = await call_next(request)
     response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-eval'"
     return response
 
 
-login_required = [Depends(get_current_user)]
+login_required = [Depends(get_current_user), Depends(require_csrf)]
 
 app.include_router(auth.router)
 app.include_router(users.router, dependencies=login_required)

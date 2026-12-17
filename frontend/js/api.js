@@ -6,8 +6,15 @@ export class ApiError extends Error {
   }
 }
 
+let csrfToken = null;
+
 async function request(path, options = {}) {
-  const response = await fetch(path, options);
+  const method = (options.method ?? "GET").toUpperCase();
+  const headers = new Headers(options.headers);
+  if (csrfToken && !["GET", "HEAD", "OPTIONS"].includes(method)) {
+    headers.set("X-CSRF-Token", csrfToken);
+  }
+  const response = await fetch(path, { ...options, method, headers });
   if (!response.ok) {
     const problem = await response.json().catch(() => null);
     throw new ApiError(
@@ -30,9 +37,12 @@ export function describeError(error) {
 export async function fetchCurrentUser() {
   try {
     const response = await request("/auth/me");
-    return await response.json();
+    const user = await response.json();
+    csrfToken = user.csrf_token;
+    return user;
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
+      csrfToken = null;
       return null;
     }
     throw error;
@@ -54,15 +64,19 @@ export async function login(credentials) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(credentials),
   });
-  return response.json();
+  const user = await response.json();
+  csrfToken = user.csrf_token;
+  return user;
 }
 
 export async function logout() {
   await request("/auth/logout", { method: "POST" });
+  csrfToken = null;
 }
 
 export async function logoutAll() {
   await request("/auth/logout-all", { method: "POST" });
+  csrfToken = null;
 }
 
 export async function fetchProjects() {
