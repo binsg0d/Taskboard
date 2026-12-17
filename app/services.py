@@ -3,9 +3,10 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app.access import OWNER, member_project_ids, require_member, require_owner
 from app.config import settings
 from app.errors import ConflictError, InvalidReferenceError, NotFoundError, UnauthorizedError
-from app.models import Project, Task, User, UserSession
+from app.models import Project, ProjectMember, Task, User, UserSession
 from app.schemas import (
     LoginRequest,
     ProjectCreate,
@@ -20,31 +21,34 @@ from app.security import hash_password, needs_rehash, new_session_token, verify_
 
 
 class ProjectService:
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, user: User) -> None:
         self.session = session
+        self.user = user
 
     def list_projects(self) -> list[ProjectOut]:
         query = (
             select(Project, func.count(Task.id))
             .outerjoin(Project.tasks)
+            .where(Project.id.in_(member_project_ids(self.user)))
             .group_by(Project.id)
             .order_by(Project.id)
         )
         return [self._to_out(project, task_count) for project, task_count in self.session.execute(query)]
 
     def get_project(self, project_id: int) -> ProjectOut:
-        project = self._get_or_raise(project_id)
+        project = self._get_as_member(project_id)
         return self._to_out(project, self._count_tasks(project_id))
 
     def create_project(self, data: ProjectCreate) -> ProjectOut:
         self._ensure_unique_name(data.name)
         project = Project(**data.model_dump())
+        project.members.append(ProjectMember(user=self.user, role=OWNER))
         self.session.add(project)
         self.session.commit()
         return self._to_out(project, 0)
 
     def update_project(self, project_id: int, data: ProjectUpdate) -> ProjectOut:
-        project = self._get_or_raise(project_id)
+        project = self._get_as_owner(project_id)
         changes = data.model_dump(exclude_unset=True)
         if "name" in changes:
             self._ensure_unique_name(changes["name"], project_id)
@@ -54,7 +58,7 @@ class ProjectService:
         return self._to_out(project, self._count_tasks(project_id))
 
     def delete_project(self, project_id: int) -> None:
-        project = self._get_or_raise(project_id)
+        project = self._get_as_owner(project_id)
         if self._count_tasks(project_id) > 0:
             raise ConflictError("Projekt zawiera zadania i nie może zostać usunięty")
         self.session.delete(project)
@@ -64,6 +68,16 @@ class ProjectService:
         project = self.session.get(Project, project_id)
         if project is None:
             raise NotFoundError(f"Projekt {project_id} nie istnieje")
+        return project
+
+    def _get_as_member(self, project_id: int) -> Project:
+        project = self._get_or_raise(project_id)
+        require_member(self.session, self.user, project_id)
+        return project
+
+    def _get_as_owner(self, project_id: int) -> Project:
+        project = self._get_or_raise(project_id)
+        require_owner(self.session, self.user, project_id)
         return project
 
     def _ensure_unique_name(self, name: str, project_id: int | None = None) -> None:
@@ -79,8 +93,9 @@ class ProjectService:
 
 
 class TaskService:
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, user: User) -> None:
         self.session = session
+        self.user = user
 
     def list_tasks(
         self,
@@ -90,7 +105,7 @@ class TaskService:
         limit: int = 20,
         offset: int = 0,
     ) -> tuple[list[Task], int]:
-        query = select(Task)
+        query = select(Task).where(Task.project_id.in_(member_project_ids(self.user)))
         if status is not None:
             query = query.where(Task.status == status)
         if project_id is not None:
@@ -105,11 +120,13 @@ class TaskService:
         task = self.session.get(Task, task_id)
         if task is None:
             raise NotFoundError(f"Zadanie {task_id} nie istnieje")
+        require_member(self.session, self.user, task.project_id)
         return task
 
     def create_task(self, data: TaskCreate) -> Task:
         if self.session.get(Project, data.project_id) is None:
             raise InvalidReferenceError("project_id", f"Projekt {data.project_id} nie istnieje")
+        require_member(self.session, self.user, data.project_id)
         self._ensure_assignee_exists(data.assignee_id)
         self._ensure_unique_title(data.project_id, data.title)
         task = Task(**data.model_dump())

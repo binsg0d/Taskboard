@@ -2,7 +2,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import engine
-from app.models import Project, Task, User
+from app.models import Project, ProjectMember, Task, User
 
 
 def seed(session: Session) -> None:
@@ -11,6 +11,7 @@ def seed(session: Session) -> None:
     ewa = User(name="Ewa Wiśniewska", email="ewa.wisniewska@example.com")
 
     taskboard = Project(name="TaskBoard", description="Aplikacja rozwijana na laboratoriach")
+    taskboard.members = [ProjectMember(user=anna, role="owner"), ProjectMember(user=jan, role="member")]
     taskboard.tasks = [
         Task(title="Przygotować środowisko", status="done", priority="high", assignee=anna),
         Task(title="Przeczytać RFC 9110", status="in_progress", priority="medium", assignee=jan),
@@ -18,6 +19,7 @@ def seed(session: Session) -> None:
     ]
 
     thesis = Project(name="Praca dyplomowa")
+    thesis.members = [ProjectMember(user=ewa, role="owner")]
     thesis.tasks = [Task(title="Wybrać temat", status="open", priority="high", assignee=ewa)]
 
     session.add_all([anna, jan, ewa, taskboard, thesis])

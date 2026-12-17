@@ -25,6 +25,7 @@ class Project(Base):
     description: Mapped[str | None] = mapped_column(String(500))
 
     tasks: Mapped[list[Task]] = relationship(back_populates="project")
+    members: Mapped[list[ProjectMember]] = relationship(cascade="all, delete-orphan")
 
 
 class Task(Base):
@@ -40,6 +41,16 @@ class Task(Base):
 
     project: Mapped[Project] = relationship(back_populates="tasks")
     assignee: Mapped[User | None] = relationship()
+
+
+class ProjectMember(Base):
+    __tablename__ = "project_members"
+
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    role: Mapped[str] = mapped_column(String(20))
+
+    user: Mapped[User] = relationship()
 
 
 class UserSession(Base):

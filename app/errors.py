@@ -20,6 +20,10 @@ class UnauthorizedError(Exception):
     pass
 
 
+class ForbiddenError(Exception):
+    pass
+
+
 class InvalidReferenceError(Exception):
     def __init__(self, field: str, message: str) -> None:
         super().__init__(message)
@@ -66,6 +70,10 @@ def unauthorized_handler(request: Request, exc: UnauthorizedError) -> JSONRespon
     return problem(401, str(exc))
 
 
+def forbidden_handler(request: Request, exc: ForbiddenError) -> JSONResponse:
+    return problem(403, str(exc))
+
+
 def invalid_reference_handler(request: Request, exc: InvalidReferenceError) -> JSONResponse:
     errors = [{"location": "body", "field": exc.field, "message": str(exc)}]
     return problem(422, "Dane wejściowe nie spełniają kontraktu API", errors)
@@ -77,4 +85,5 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(NotFoundError, not_found_handler)
     app.add_exception_handler(ConflictError, conflict_handler)
     app.add_exception_handler(UnauthorizedError, unauthorized_handler)
+    app.add_exception_handler(ForbiddenError, forbidden_handler)
     app.add_exception_handler(InvalidReferenceError, invalid_reference_handler)

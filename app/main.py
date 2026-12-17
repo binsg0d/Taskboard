@@ -16,6 +16,7 @@ app = FastAPI(
     responses={
         400: {"model": Problem},
         401: {"model": Problem},
+        403: {"model": Problem},
         404: {"model": Problem},
         409: {"model": Problem},
         422: {"model": Problem},
