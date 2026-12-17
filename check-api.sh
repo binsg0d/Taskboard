@@ -166,6 +166,11 @@ CSRF=""
 check 401 GET /auth/me
 check 401 GET /projects
 
+for _ in 1 2 3 4 5; do
+  check 401 POST /auth/login "{\"email\": \"ratelimit-$RUN@example.com\", \"password\": \"zle haslo\"}"
+done
+check 429 POST /auth/login "{\"email\": \"ratelimit-$RUN@example.com\", \"password\": \"zle haslo\"}"
+
 echo
 echo "Zgodnych: $PASSED, niezgodnych: $FAILED"
 [ "$FAILED" -eq 0 ]

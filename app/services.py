@@ -1,3 +1,6 @@
+import math
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, select
@@ -5,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.access import MEMBER, OWNER, member_project_ids, require_member, require_owner
 from app.config import settings
-from app.errors import ConflictError, InvalidReferenceError, NotFoundError, UnauthorizedError
+from app.errors import ConflictError, InvalidReferenceError, NotFoundError, TooManyRequestsError, UnauthorizedError
 from app.models import Project, ProjectMember, Task, User, UserSession
 from app.schemas import (
     LoginRequest,
@@ -20,6 +23,11 @@ from app.schemas import (
     UserRegister,
 )
 from app.security import hash_password, needs_rehash, new_csrf_token, new_session_token, verify_password
+
+LOGIN_MAX_ATTEMPTS = 5
+LOGIN_WINDOW_SECONDS = 15 * 60
+_failed_logins: dict[str, list[float]] = {}
+_failed_logins_lock = threading.Lock()
 
 
 class ProjectService:
@@ -206,9 +214,12 @@ class AuthService:
         return user
 
     def login(self, data: LoginRequest) -> UserSession:
+        self._check_login_rate_limit(data.email)
         user = self._find_by_email(data.email)
         if user is None or user.password_hash is None or not verify_password(user.password_hash, data.password):
+            self._record_failed_login(data.email)
             raise UnauthorizedError("Nieprawidłowy e-mail lub hasło")
+        self._clear_failed_logins(data.email)
         if needs_rehash(user.password_hash):
             user.password_hash = hash_password(data.password)
         expires_at = datetime.now(UTC) + timedelta(minutes=settings.session_ttl_minutes)
@@ -244,3 +255,32 @@ class AuthService:
 
     def _find_by_email(self, email: str) -> User | None:
         return self.session.scalar(select(User).where(User.email == email))
+
+    def _check_login_rate_limit(self, email: str) -> None:
+        key = email.strip().lower()
+        now = time.monotonic()
+        with _failed_logins_lock:
+            attempts = [ts for ts in _failed_logins.get(key, []) if now - ts < LOGIN_WINDOW_SECONDS]
+            if attempts:
+                _failed_logins[key] = attempts
+            else:
+                _failed_logins.pop(key, None)
+            if len(attempts) >= LOGIN_MAX_ATTEMPTS:
+                retry_after = max(1, math.ceil(LOGIN_WINDOW_SECONDS - (now - attempts[0])))
+                raise TooManyRequestsError(
+                    "Zbyt wiele nieudanych prób logowania. Spróbuj ponownie później",
+                    retry_after,
+                )
+
+    def _record_failed_login(self, email: str) -> None:
+        key = email.strip().lower()
+        now = time.monotonic()
+        with _failed_logins_lock:
+            attempts = [ts for ts in _failed_logins.get(key, []) if now - ts < LOGIN_WINDOW_SECONDS]
+            attempts.append(now)
+            _failed_logins[key] = attempts
+
+    def _clear_failed_logins(self, email: str) -> None:
+        key = email.strip().lower()
+        with _failed_logins_lock:
+            _failed_logins.pop(key, None)

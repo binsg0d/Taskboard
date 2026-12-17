@@ -30,6 +30,12 @@ class InvalidReferenceError(Exception):
         self.field = field
 
 
+class TooManyRequestsError(Exception):
+    def __init__(self, message: str, retry_after: int) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
 def problem(status: int, detail: str, errors: list[dict] | None = None, headers: dict | None = None) -> JSONResponse:
     body = Problem(title=HTTPStatus(status).phrase, status=status, detail=detail, errors=errors)
     return JSONResponse(
@@ -79,6 +85,10 @@ def invalid_reference_handler(request: Request, exc: InvalidReferenceError) -> J
     return problem(422, "Dane wejściowe nie spełniają kontraktu API", errors)
 
 
+def too_many_requests_handler(request: Request, exc: TooManyRequestsError) -> JSONResponse:
+    return problem(429, str(exc), headers={"Retry-After": str(exc.retry_after)})
+
+
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
@@ -87,3 +97,4 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(UnauthorizedError, unauthorized_handler)
     app.add_exception_handler(ForbiddenError, forbidden_handler)
     app.add_exception_handler(InvalidReferenceError, invalid_reference_handler)
+    app.add_exception_handler(TooManyRequestsError, too_many_requests_handler)

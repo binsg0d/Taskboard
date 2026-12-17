@@ -82,7 +82,7 @@ w przypadku braku uprawnien).
 | Metoda | Sciezka | Sukces | Bledy |
 |---|---|---|---|
 | POST | `/auth/register` | 201 | 403, 409, 422 |
-| POST | `/auth/login` | 200 | 401, 403, 422 |
+| POST | `/auth/login` | 200 | 401, 403, 422, 429 |
 | GET | `/auth/me` | 200 | 401 |
 | POST | `/auth/logout` | 204 | 403 |
 | POST | `/auth/logout-all` | 204 | 401, 403 |
@@ -114,6 +114,7 @@ Pomocnicze: `GET /health`, dokumentacja `GET /docs`. Pozostale sciezki `GET` obs
 - Zadanie nalezy do projektu. Relacje wyraza filtr `GET /tasks?project_id=1`, a nie zagniezdzenie `/projects/1/tasks`.
 - Zadanie zmieniamy przez PATCH. PUT zostal usuniety.
 - Konta zaklada sie przez `POST /auth/register` (haslo 15-128 znakow hashowane Argon2id z losowa sola). Przy logowaniu przestarzale hashe (np. sprzed podniesienia `time_cost=4`) sa automatycznie przeliczane. Uzytkownicy startowi z `app.seed` nie maja hasla i nie moga sie zalogowac.
+- Limit prob logowania: po 5 nieudanych probach dla tego samego adresu e-mail w ciagu 15 minut `POST /auth/login` zwraca `429 Too Many Requests` z naglowkiem `Retry-After` (stan w pamieci serwera; poprawne logowanie zeruje licznik).
 - Sesje sa przechowywane w tabeli `sessions` (256-bitowy losowy token jako klucz glowny, czas wygasniecia `expires_at` ustawiany wg `TASKBOARD_SESSION_TTL_MINUTES`, oraz niezalezny `csrf_token`). Przegladarka otrzymuje token sesji w cookie `taskboard_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, `Max-Age`).
 - Ochrona CSRF (synchronizer token + weryfikacja pochodzenia): endpointy `POST /auth/login` i `GET /auth/me` zwracaja `AuthUserOut` z polem `csrf_token`, ktore frontend przechowuje w pamieci (nigdy w URL ani w logach) i dolacza w naglowku `X-CSRF-Token` do wszystkich zadan zmieniajacych stan (w tym `POST /auth/logout` i `POST /auth/logout-all`). Dodatkowo middleware sprawdza naglowki `Sec-Fetch-Site`, `Origin` i `Referer` dla metod zmieniajacych stan (chroniac rowniez operacje przed zalogowaniem, jak `/auth/login` i `/auth/register`, przed formularzami z innych portow/originow; klienci CLI typu `curl` bez tych naglowkow nadal wymagaja poprawnego `X-CSRF-Token` przy aktywnej sesji).
 - Endpointy danych wymagaja zalogowania poprzez zaleznosc `get_current_user` i walidacji tokenu CSRF poprzez `require_csrf` na poziomie routerow.
@@ -133,13 +134,13 @@ Pomocnicze: `GET /health`, dokumentacja `GET /docs`. Pozostale sciezki `GET` obs
 | `app/main.py` | utworzenie aplikacji, rejestracja routerow i handlerow, ochrona routerow (`require_csrf`), naglowki CSP i weryfikacja `Origin`, pliki frontendu | wszystkich |
 | `app/routers/` | HTTP: sciezki, statusy, naglowki, cookie sesji (`auth.py`) | `dependencies`, `schemas`, `security`, `config` |
 | `app/schemas.py` | kontrakt danych wejscia i wyjscia (`UserRegister`, `LoginRequest`, `AuthUserOut`, `MemberAdd`, `MemberOut`) | Pydantic |
-| `app/services.py` | reguly domeny, zapytania, granice transakcji, `AuthService`, autoryzacja w `ProjectService` i `TaskService` | `access`, `models`, `schemas`, `errors`, `security` |
+| `app/services.py` | reguly domeny, zapytania, granice transakcji, `AuthService` (z limitem prob logowania), autoryzacja w `ProjectService` i `TaskService` | `access`, `models`, `schemas`, `errors`, `security` |
 | `app/access.py` | role w projekcie (`owner`, `member`), `require_member`, `require_owner`, `member_project_ids` | `models`, `errors` |
 | `app/security.py` | hashowanie, weryfikacja i rehash Argon2id (`time_cost=4`), tokeny sesji i CSRF | `argon2-cffi`, `secrets` |
 | `app/models.py` | tabele bazy jako klasy SQLAlchemy (`User.password_hash`, `UserSession.csrf_token`, `ProjectMember`) | SQLAlchemy |
 | `app/db.py` | engine, sesja na czas zadania | `config` |
 | `app/dependencies.py` | dostarczanie sesji, `get_current_session`, `get_current_user`, `require_csrf`, `verify_request_origin` oraz serwisow z biezacym uzytkownikiem | `db`, `services`, `security`, `errors` |
-| `app/errors.py` | wyjatki domenowe (`UnauthorizedError`, `ForbiddenError`), Problem Details | `schemas` |
+| `app/errors.py` | wyjatki domenowe (`UnauthorizedError`, `ForbiddenError`, `TooManyRequestsError`), Problem Details | `schemas` |
 | `app/config.py` | konfiguracja ze zmiennych `TASKBOARD_*` | pydantic-settings |
 | `app/seed.py` | dane startowe (w tym czlonkostwa projektow), uruchamiane recznie | `db`, `models` |
 | `migrations/` | historia schematu bazy (Alembic) | `db`, `models` |
