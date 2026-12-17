@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
@@ -24,6 +24,14 @@ app = FastAPI(
 )
 
 register_error_handlers(app)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-eval'"
+    return response
+
 
 login_required = [Depends(get_current_user)]
 

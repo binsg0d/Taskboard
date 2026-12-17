@@ -123,12 +123,13 @@ Pomocnicze: `GET /health`, dokumentacja `GET /docs`. Pozostale sciezki `GET` obs
 - Odwolanie w ciele zadania lub czlonka do nieistniejacego projektu lub uzytkownika to 422, a nie 404.
 - Wszystkie bledy maja format Problem Details (RFC 9457).
 - Transakcja konczy sie `session.commit()` w metodzie serwisu, przed zbudowaniem odpowiedzi.
+- Naglowek `Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-eval'` ogranicza ladowanie zasobow do biezacego originu (z `'unsafe-eval'` wymaganym przez kompilator szablonow Vue bez build stepu).
 
 ## Struktura backendu
 
 | Modul | Odpowiedzialnosc | Zalezy od |
 |---|---|---|
-| `app/main.py` | utworzenie aplikacji, rejestracja routerow i handlerow, ochrona routerow, pliki frontendu | wszystkich |
+| `app/main.py` | utworzenie aplikacji, rejestracja routerow i handlerow, ochrona routerow, naglowki CSP, pliki frontendu | wszystkich |
 | `app/routers/` | HTTP: sciezki, statusy, naglowki, cookie sesji (`auth.py`) | `dependencies`, `schemas`, `security`, `config` |
 | `app/schemas.py` | kontrakt danych wejscia i wyjscia (`UserRegister`, `LoginRequest`, `MemberAdd`, `MemberOut`) | Pydantic |
 | `app/services.py` | reguly domeny, zapytania, granice transakcji, `AuthService`, autoryzacja w `ProjectService` i `TaskService` | `access`, `models`, `schemas`, `errors`, `security` |
