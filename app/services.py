@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.access import MEMBER, OWNER, member_project_ids, require_member, require_owner
+from app.access import MEMBER, OWNER, member_project_ids, require_member, require_owner, role_in_project
 from app.config import settings
 from app.errors import ConflictError, InvalidReferenceError, NotFoundError, TooManyRequestsError, UnauthorizedError
 from app.models import Project, ProjectMember, Task, User, UserSession
@@ -167,7 +167,7 @@ class TaskService:
         if self.session.get(Project, data.project_id) is None:
             raise InvalidReferenceError("project_id", f"Projekt {data.project_id} nie istnieje")
         require_member(self.session, self.user, data.project_id)
-        self._ensure_assignee_exists(data.assignee_id)
+        self._ensure_assignee_is_member(data.project_id, data.assignee_id)
         self._ensure_unique_title(data.project_id, data.title)
         task = Task(**data.model_dump())
         self.session.add(task)
@@ -178,7 +178,7 @@ class TaskService:
         task = self.get_task(task_id)
         changes = data.model_dump(exclude_unset=True)
         if "assignee_id" in changes:
-            self._ensure_assignee_exists(changes["assignee_id"])
+            self._ensure_assignee_is_member(task.project_id, changes["assignee_id"])
         if "title" in changes:
             self._ensure_unique_title(task.project_id, changes["title"], task_id)
         for field, value in changes.items():
@@ -191,9 +191,12 @@ class TaskService:
         self.session.delete(task)
         self.session.commit()
 
-    def _ensure_assignee_exists(self, assignee_id: int | None) -> None:
-        if assignee_id is not None and self.session.get(User, assignee_id) is None:
-            raise InvalidReferenceError("assignee_id", f"Użytkownik {assignee_id} nie istnieje")
+    def _ensure_assignee_is_member(self, project_id: int, assignee_id: int | None) -> None:
+        if assignee_id is None:
+            return
+        assignee = self.session.get(User, assignee_id)
+        if assignee is None or role_in_project(self.session, assignee, project_id) is None:
+            raise InvalidReferenceError("assignee_id", f"Użytkownik {assignee_id} nie jest członkiem projektu")
 
     def _ensure_unique_title(self, project_id: int, title: str, task_id: int | None = None) -> None:
         other = self.session.scalar(select(Task).where(Task.project_id == project_id, Task.title == title))

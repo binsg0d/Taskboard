@@ -118,7 +118,7 @@ check 422 POST /tasks "{\"project_id\": $PROJECT, \"title\": \"Zly status\", \"s
 check 422 POST /tasks "{\"project_id\": $PROJECT, \"title\": \"Zly uzytkownik\", \"assignee_id\": 999}"
 check 200 GET "/tasks/$TASK"
 check 404 GET /tasks/999
-check 200 PATCH "/tasks/$TASK" '{"status": "in_progress", "assignee_id": 1}'
+check 200 PATCH "/tasks/$TASK" "{\"status\": \"in_progress\", \"assignee_id\": $ME}"
 check 200 PATCH "/tasks/$TASK" '{"assignee_id": null}'
 check 409 PATCH "/tasks/$TASK" '{"title": "Drugie zadanie"}'
 check 422 PATCH "/tasks/$TASK" '{"title": null}'
@@ -134,6 +134,8 @@ AS="$OTHER" check 403 PATCH "/tasks/$TASK" '{"status": "done"}'
 AS="$OTHER" check 403 DELETE "/tasks/$TASK"
 AS="$OTHER" check 403 POST /tasks "{\"project_id\": $PROJECT, \"title\": \"Cudze zadanie\"}"
 AS="$OTHER" check 404 GET /projects/999
+check 422 POST /tasks "{\"project_id\": $PROJECT, \"title\": \"Nieczlonek\", \"assignee_id\": $OTHER_ID}"
+check 422 PATCH "/tasks/$TASK" "{\"assignee_id\": $OTHER_ID}"
 
 check 200 GET "/projects/$PROJECT/members"
 check 201 POST "/projects/$PROJECT/members" "{\"user_id\": $OTHER_ID}"
@@ -142,6 +144,8 @@ check 422 POST "/projects/$PROJECT/members" '{"user_id": 999999}'
 AS="$OTHER" check 200 GET "/projects/$PROJECT"
 AS="$OTHER" check 200 GET "/tasks/$TASK"
 AS="$OTHER" check 201 POST /tasks "{\"project_id\": $PROJECT, \"title\": \"Zadanie czlonka\"}"
+check 200 PATCH "/tasks/$TASK" "{\"assignee_id\": $OTHER_ID}"
+check 200 PATCH "/tasks/$TASK" '{"assignee_id": null}'
 AS="$OTHER" check 403 PATCH "/projects/$PROJECT" '{"description": "Tylko wlasciciel"}'
 AS="$OTHER" check 403 DELETE "/projects/$PROJECT/members/$OTHER_ID"
 check 204 DELETE "/projects/$PROJECT/members/$OTHER_ID"

@@ -122,7 +122,7 @@ Pomocnicze: `GET /health`, dokumentacja `GET /docs`. Pozostale sciezki `GET` obs
 - Dla nieistniejacego obiektu serwer zwraca `404` przed sprawdzeniem uprawnien (`403` tylko dla istniejacych obiektow bez dostepu).
 - Tytul zadania jest unikalny w obrebie projektu. Pilnuje tego serwis (409) i ograniczenie `UNIQUE` w bazie.
 - Projektu z zadaniami nie mozna usunac (409). Klucz obcy w bazie rowniez na to nie pozwala.
-- Odwolanie w ciele zadania lub czlonka do nieistniejacego projektu lub uzytkownika to 422, a nie 404.
+- Odwolanie w ciele zadania lub czlonka do nieistniejacego projektu lub uzytkownika (albo przypisanie zadania do uzytkownika niebedacego czlonkiem tego projektu) to 422, a nie 404.
 - Wszystkie bledy maja format Problem Details (RFC 9457).
 - Transakcja konczy sie `session.commit()` w metodzie serwisu, przed zbudowaniem odpowiedzi.
 - Naglowek `Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-eval'` ogranicza ladowanie zasobow do biezacego originu (z `'unsafe-eval'` wymaganym przez kompilator szablonow Vue bez build stepu).
@@ -165,7 +165,9 @@ sciezka do pliku, jak kazdy inny modul ES.
 
 ## Stan projektu
 
-Po laboratorium 9 (czesc glowna): czlonkostwo w projektach (`project_members` z rolami `owner`
-i `member`), autoryzacja dostepu do projektow, zadan i zarzadzania zespolem (403/404),
-formularz zakladania nowego projektu w interfejsie Vue oraz automatyczne testy autoryzacji
-w `check-api.sh` (74 kontrole).
+Po laboratorium 9 (z zadaniami dodatkowymi): czlonkostwo w projektach (`project_members`
+z rolami `owner` i `member`), autoryzacja dostepu do projektow, zadan i zarzadzania
+zespolem (403/404), formularz zakladania nowego projektu w interfejsie Vue, naglowek
+`Content-Security-Policy`, ochrona CSRF (synchronizer token `X-CSRF-Token` + weryfikacja
+`Origin`/`Sec-Fetch-Site`), limit nieudanych prob logowania (429 + `Retry-After`) oraz
+ograniczenie przypisania zadania wylacznie do czlonkow projektu (422).
